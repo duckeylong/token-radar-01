@@ -1,7 +1,7 @@
-// Farm Ledger — a token launch radar (Node 22, standard library only).
+// The fitted radar — a token launch radar (Node 22, standard library only).
 //
 // The program reads the sealed snapshot from /input/snapshot.json (or
-// --input <file|dir>), scores every pre-token protocol with the model in
+// --input <file|dir>), fits the value model and tests it held out in
 // lib/model.ts, writes the ranked board to /output/board.json, and copies
 // this repository's dashboard/ and screenshots/ to /output. Last, it writes
 // /output/dossier.json, the summary the judge reads, with the vendored
@@ -9,26 +9,25 @@
 //
 // The dashboard is a static page, no framework and no network:
 // dashboard/index.html, dashboard/app.css and dashboard/app.js read
-// /output/data.js, which this program writes from the same board.
+// /output/data.js, which this program writes from the same board. The board
+// ranks every launch candidate by fitted value; the dashboard also lists the
+// protocols that already trade and the ones the exclusion rule drops, so all
+// 758 protocols are accounted for.
 //
 // Outside the grader's container, MAKEFUN_OUTPUT_DIR stands in for /output:
 //   mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts --input ../input/snapshot.json
-//
-// The dossier library is imported dynamically and only at the last step, so
-// a repository without vendor/makefun-board.ts fails there with a clear
-// message instead of refusing to score anything at all.
 
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { boardIssue, buildRadar, dataScript, parseSnapshot } from './lib/model.ts';
+import { buildDossier } from './vendor/makefun-board.ts';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 
 /** The scorer's own caps: the text cap shapes the bytes, the rest refuse. */
 const TEXT_MAX_BYTES = 65_536;
 const SCREENSHOT_CAPS = { max: 4, max_bytes: 524_288 };
-const DASHBOARD_CAPS = { max_files: 400, max_bytes: 4_194_304 };
 const IMAGE_NAME = /^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$/;
 
 /** --name <value> out of the arguments, or the fallback. */
@@ -42,16 +41,16 @@ function arg(name: string, fallback: string): string {
 const inputArg = arg('input', '/input');
 const inputFile = inputArg.endsWith('.json') ? inputArg : join(inputArg, 'snapshot.json');
 if (!existsSync(inputFile)) {
-  process.stderr.write(`farm ledger: no snapshot at ${inputFile}: pass --input <snapshot.json|directory> or mount the sealed /input\n`);
+  process.stderr.write(`token radar: no snapshot at ${inputFile}: pass --input <snapshot.json|directory> or mount the sealed /input\n`);
   process.exit(2);
 }
 const out = arg('output', process.env.MAKEFUN_OUTPUT_DIR ?? '/output');
 
 const snapshot = parseSnapshot(readFileSync(inputFile, 'utf8'));
-const { board, radar } = buildRadar(snapshot);
+const { board, radar, fit } = buildRadar(snapshot);
 const issue = boardIssue(board, snapshot);
 if (issue !== null) {
-  process.stderr.write(`farm ledger: the model wrote a board the gate refuses: ${issue}\n`);
+  process.stderr.write(`token radar: the model wrote a board the gate refuses: ${issue}\n`);
   process.exit(1);
 }
 
@@ -77,41 +76,21 @@ function copyFiles(from: string, to: string): string[] {
 copyFiles(join(here, 'dashboard'), join(out, 'dashboard'));
 const shots = copyFiles(join(here, 'screenshots'), join(out, 'screenshots'));
 if (shots.length < 3) {
-  process.stderr.write(`farm ledger: screenshots/ holds ${shots.length} image${shots.length === 1 ? '' : 's'}: hand in 3, the board, a detail view and a filtered view\n`);
+  process.stderr.write(`token radar: screenshots/ holds ${shots.length} image${shots.length === 1 ? '' : 's'}: hand in 3, the board, a detail view and a filtered view\n`);
   process.exit(1);
 }
 for (const name of shots) {
   if (!IMAGE_NAME.test(name)) {
-    process.stderr.write(`farm ledger: screenshots/${name}: a name is letters, digits and . _ -, 1 to 128 characters\n`);
+    process.stderr.write(`token radar: screenshots/${name}: a name is letters, digits and . _ -, 1 to 128 characters\n`);
     process.exit(1);
   }
 }
 
 // The dossier is written last: the scorer rebuilds it from this /output and compares bytes.
-// The library is imported dynamically and only here, so a repository without
-// vendor/makefun-board.ts fails at this step with a clear message instead of
-// refusing to score anything at all. (A promise chain, not top-level await,
-// so the file needs nothing beyond the module detection the starter relies on.)
-interface DossierCaps {
-  text_max_bytes: number;
-  screenshots: { max: number; max_bytes: number };
-  dashboard: { max_files: number; max_bytes: number };
-}
-import('./vendor/makefun-board.ts')
-  .then((vendor: { buildDossier: (dir: string, caps: DossierCaps) => Uint8Array }) => {
-    writeFileSync(join(out, 'dossier.json'), vendor.buildDossier(out, { text_max_bytes: TEXT_MAX_BYTES, screenshots: SCREENSHOT_CAPS, dashboard: DASHBOARD_CAPS }));
-    process.stdout.write(
-      `farm ledger: ${snapshot.protocols.length} protocols, ${snapshot.watchlist.length} on the watchlist, ${board.length} rows scored (${radar.early_size} early, ${radar.live_size} live set aside)\n` +
-        `farm ledger: wrote ${join(out, 'board.json')}, ${join(out, 'data.js')}, ${join(out, 'dashboard')} (3 files), ${join(out, 'screenshots')} (${shots.length} images) and ${join(out, 'dossier.json')}\n`,
-    );
-  })
-  .catch((err: unknown) => {
-    const reason = err instanceof Error ? err.message : String(err);
-    const missing = /Cannot find module|ERR_MODULE_NOT_FOUND/.test(reason);
-    process.stderr.write(
-      missing
-        ? 'farm ledger: vendor/makefun-board.ts is missing: copy the kit file to vendor/ byte-for-byte, then run again\n'
-        : `farm ledger: the dossier could not be written: ${reason}\n`,
-    );
-    process.exit(1);
-  });
+writeFileSync(join(out, 'dossier.json'), buildDossier(out, { text_max_bytes: TEXT_MAX_BYTES, screenshots: SCREENSHOT_CAPS, dashboard: { max_files: 400, max_bytes: 4_194_304 } }));
+
+process.stdout.write(
+  `token radar: ${snapshot.protocols.length} protocols, ${snapshot.watchlist.length} on the watchlist, ${board.length} rows ranked (${radar.live_size} live set aside, ${radar.excluded_size} excluded)\n` +
+    `token radar: model ${fit.version} fitted on ${fit.fitted_on} traded, beta [${fit.beta.join(', ')}], OOS CV ${fit.oos.cv} walk-forward ${fit.oos.walk_forward} LOO ${fit.oos.loo}, band ${fit.band_inside}/${fit.band_total} inside\n` +
+    `token radar: wrote ${join(out, 'board.json')}, ${join(out, 'data.js')}, ${join(out, 'dashboard')} (3 files), ${join(out, 'screenshots')} (${shots.length} images) and ${join(out, 'dossier.json')}\n`,
+);

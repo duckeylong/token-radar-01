@@ -1,68 +1,61 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Farm Ledger — Token Launch Radar</title>
+<title>Fitted Radar — pre-token protocols ranked by fitted value</title>
 <link rel="stylesheet" href="app.css">
 </head>
 <body>
+<a class="skip" href="#board">Skip to the board</a>
 <header>
-  <h1>Farm Ledger</h1>
-  <p class="tag">A token-launch radar that ranks by <strong>expected farm value</strong> — P(launch) &times; FDV — not headline valuation. The board answers one question: <em>should I farm this?</em></p>
-  <p class="meta"><span id="meta-line">Loading the snapshot…</span></p>
+  <div class="wrap">
+    <p class="eyebrow">Token launch radar &middot; snapshot <span id="asof"></span></p>
+    <h1>Fitted Radar</h1>
+    <p class="lede">Every pre-token protocol ranked by a fitted value model, tested held out. Launch odds come from the peers&rsquo; own record. Every protocol in the snapshot is accounted for below.</p>
+  </div>
 </header>
-<main>
+<main class="wrap" id="board" tabindex="-1" aria-busy="true">
+  <section class="strip" aria-label="Integrity checks" id="strip"></section>
   <section class="controls" aria-label="Board controls">
-    <label>Search <input id="q" type="search" placeholder="protocol or chain…" autocomplete="off"></label>
-    <label class="check"><input id="watch-only" type="checkbox"> Watchlist only</label>
-    <label>Category
-      <select id="cat"><option value="">All categories</option></select>
-    </label>
-    <span class="count" id="count"></span>
+    <label>Search <input id="q" type="search" placeholder="protocol name or slug" autocomplete="off"></label>
+    <label><input id="wl" type="checkbox"> Watchlist only</label>
+    <label>Category <select id="cat"><option value="">All categories</option></select></label>
+    <label>Sort by <select id="sort">
+      <option value="value">Implied value</option>
+      <option value="tvl">TVL</option>
+      <option value="odds">Launch odds</option>
+      <option value="age">Age</option>
+    </select></label>
+    <button id="reset" type="button">Reset</button>
   </section>
-
-  <section id="detail" hidden aria-label="Protocol detail"></section>
-
-  <table id="board">
-    <thead><tr>
-      <th data-sort="rank">Rank</th>
-      <th data-sort="name">Protocol</th>
-      <th data-sort="tvl_usd">TVL</th>
-      <th data-sort="fdv_usd">FDV</th>
-      <th data-sort="p_launch">P(launch)</th>
-      <th data-sort="implied_value_usd">Implied value</th>
-      <th data-sort="band_lo_usd">Band</th>
-      <th data-sort="efp100_usd">EFP / $100</th>
-    </tr></thead>
-    <tbody id="rows"></tbody>
-  </table>
-  <p class="hint">Click a row for the model breakdown and farm steps. Click a column heading to sort; EFP / $100 sorts by expected profit per $100 farmed, not by implied value.</p>
-
-  <section id="live" aria-label="Protocols that already have a token">
-    <h2>Live — already has a token</h2>
-    <p>The 40 largest traded protocols by market cap. They record a token, so they are <strong>not farmable</strong> as pre-token launches — they are shown apart, and they are also the peer set the sensitivity bands are built from.</p>
-    <table id="live-table">
-      <thead><tr><th>Protocol</th><th>Symbol</th><th>Market cap</th></tr></thead>
+  <section id="detail" aria-label="Protocol detail" hidden></section>
+  <section aria-label="Ranked board">
+    <h2>Ranked board <span class="count" id="board-count"></span></h2>
+    <p class="note">Implied value is the fitted market value if the protocol launched a token today, from TVL, 7-day growth, age and chain count. Launch odds are the share of peers of the same age and size that already record a token. The peer band is the range the protocol&rsquo;s own size class trades at.</p>
+    <div class="tablewrap"><table id="board-table">
+      <thead><tr><th>#</th><th>Protocol</th><th>Category</th><th>TVL</th><th>7d</th><th>Age</th><th>Implied value</th><th>Peer band</th><th>Launch odds</th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table></div>
+  </section>
+  <section aria-label="Already has a token">
+    <h2>Already has a token <span class="count" id="live-count"></span></h2>
+    <p class="note">These protocols record a token, so they are not ranked. The market&rsquo;s own value is shown where DefiLlama records one; where it records a symbol but no market cap, the token exists and its value is not in the snapshot.</p>
+    <div class="tablewrap"><table id="live-table">
+      <thead><tr><th>Protocol</th><th>Category</th><th>TVL</th><th>Market cap</th><th>Symbol</th></tr></thead>
       <tbody id="live-rows"></tbody>
-    </table>
+    </table></div>
   </section>
-
-  <section id="method" aria-label="Methodology">
-    <h2>Methodology — how the numbers are made</h2>
-    <ul>
-      <li><strong>What counts as pre-token.</strong> A protocol “records a token” when its market cap, Gecko id or symbol is non-null; it records <em>no</em> token only when all three are null. 272 protocols record a symbol but no market cap (MORPHO, ENA, SKY, CAKE, RAY, AAVE, UNI, BNB, ZRO, HYPE…) — they already have a token and are excluded from the board. A protocol is said to record no token, never that it has none: its DefiLlama record may simply not carry it.</li>
-      <li><strong>FDV.</strong> Fitted log-log law on the 128 traded protocols with a market cap above zero: log10(FDV) = 3.024672805198799 + 0.5222655485140026 &times; log10(TVL). Five-fold cross-validation (deterministic folds): median absolute log10 error 0.569, median absolute % error 85.4%, within 2&times; 65% of the time; calibration median FDV/actual market cap 0.90–0.94 in every TVL band from $10M to $10B. Implied multiples: 0.160&times; at $100M TVL, 0.053&times; at $1B, 0.018&times; at $10B.</li>
-      <li><strong>P(launch).</strong> A stated hazard prior on age, not a fit: P = clip(0.35 &times; exp(&minus;age_days/1200) &times; (1 + 0.3 &times; max(growth_pct, 0)/100), 0.05, 0.50). Age is days from first listing to the snapshot date (2026-11-14); unlisted age is taken as 365 days. Growth is the 7-day TVL change in per cent, clamped to [&minus;80, +200]. Mean P on this board is about 0.25.</li>
-      <li><strong>Sensitivity band.</strong> The 10 nearest traded protocols by |log10(TVL)|; the band is P &times; [q25, q75] of their market-cap/TVL ratios &times; TVL. The fitted FDV is first clamped into [q25 &times; TVL, q75 &times; TVL], so the point estimate never leaves its own band. Median band width is 7.4&times; — the honest width of a guess like this.</li>
-      <li><strong>Expected profit per $100 farmed.</strong> P &times; 5% &times; FDV / TVL &times; 100, on a stated 5% airdrop share, pro-rata to TVL. Median about $0.36, 90th percentile about $0.80, max about $1.25.</li>
-      <li><strong>Implied value is expected value.</strong> Implied = P(launch) &times; FDV, so it is lower than headline FDV by design — a 25% chance at a $90M FDV is worth about $22M, not $90M. Rank is by implied value; EFP/$100 is shown for sizing a farm, not for ranking it.</li>
-    </ul>
+  <section aria-label="Not a launch candidate">
+    <h2>Not a launch candidate <span class="count" id="excluded-count"></span></h2>
+    <p class="note">These record no token, but the house&rsquo;s exclusion rule drops them: an exchange, a bridge, liquid staking or restaking, a wrapped or staked product, a versioned pool, or a name taken from an exchange. They are not ranked because they are not a new launch.</p>
+    <div class="tablewrap"><table id="excluded-table">
+      <thead><tr><th>Protocol</th><th>Category</th><th>TVL</th><th>Why not ranked</th></tr></thead>
+      <tbody id="excluded-rows"></tbody>
+    </table></div>
   </section>
+  <section aria-label="Methodology" id="method"></section>
 </main>
-<footer>
-  <p>Farm Ledger · snapshot of 758 protocols as of 2026-11-14 (DefiLlama), floor $50,000,000, 40 on the house watchlist. Board: 198 rows. No network: this page reads only its own data file.</p>
-</footer>
 <script src="../data.js"></script>
 <script src="app.js"></script>
 </body>
